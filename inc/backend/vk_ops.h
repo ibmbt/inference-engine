@@ -12,6 +12,16 @@ typedef struct {
     uint32_t flags;     // Additional flags for future use
 } PushParams;
 
+// Memory synchronization barrier
+void vk_cmd_barrier(VkCommandBuffer cmd);
+
+// The core command recorder (bypasses pools)
+void vk_cmd_dispatch(
+    VkContext* ctx, VkCommandBuffer cmd, VkPipeline pipeline,
+    VkTensorBuffer** buffers, uint32_t buffer_count, PushParams* params,
+    uint32_t group_x, uint32_t group_y, uint32_t group_z
+);
+
 // The Universal Dispatcher
 void vk_dispatch(
     VkContext* ctx,

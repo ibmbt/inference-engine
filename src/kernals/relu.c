@@ -22,11 +22,7 @@ void kernel_relu_vulkan_f32_forward(
 
     memcpy(vk_x.mapped_ptr, x, byte_size);
 
-    VkDescriptorSetLayout desc_layout;
-    VkPipelineLayout pipe_layout;
-    vk_create_universal_layout(ctx, &desc_layout, &pipe_layout);
-
-    VkPipeline pipeline = vk_create_compute_pipeline(ctx, "src/shaders/relu.spv", pipe_layout);
+    VkPipeline pipeline = vk_create_compute_pipeline(ctx, "src/shaders/relu.spv", ctx->universal_pipe_layout);
 
     VkTensorBuffer* buffers[] = { &vk_x, &vk_x, &vk_x };
     PushParams params = { 0 };
@@ -34,15 +30,10 @@ void kernel_relu_vulkan_f32_forward(
 
     uint32_t group_x = (len + WORKGROUP_SIZE - 1) / WORKGROUP_SIZE;
 
-    vk_dispatch(ctx, pipeline, pipe_layout, buffers, 3, &params, group_x, 1, 1);
-
-    vkQueueWaitIdle(ctx->compute_queue);
-
+    vk_dispatch(ctx, pipeline, ctx->universal_pipe_layout, buffers, 3, &params, group_x, 1, 1);
     memcpy(y, vk_x.mapped_ptr, byte_size);
 
     vk_free_tensor(ctx, &vk_x);
 
     vkDestroyPipeline(ctx->device, pipeline, NULL);
-    vkDestroyPipelineLayout(ctx->device, pipe_layout, NULL);
-    vkDestroyDescriptorSetLayout(ctx->device, desc_layout, NULL);
 }

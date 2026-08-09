@@ -13,6 +13,12 @@ typedef struct {
     VkQueue compute_queue;               // The mailbox where you send commands
     uint32_t queue_family_index;         // The ID of the compute mailbox
     VkCommandPool command_pool;          // The memory pool used to write your "to-do lists"
+
+    // Persistent global state
+    VkDescriptorSetLayout universal_desc_layout;
+    VkPipelineLayout universal_pipe_layout;
+
+    PFN_vkCmdPushDescriptorSetKHR vkCmdPushDescriptorSetKHR; // Function pointer for push descriptors
 } VkContext;
 
 // Initializes the Vulkan context

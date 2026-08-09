@@ -61,11 +61,7 @@ void kernel_matmul_vulkan_f32_forward(
     // --- PHASE 2: Copy CPU -> GPU complete ---
     clock_gettime(CLOCK_MONOTONIC, &t2);
 
-    VkDescriptorSetLayout desc_layout;
-    VkPipelineLayout pipe_layout;
-    vk_create_universal_layout(ctx, &desc_layout, &pipe_layout);
-
-    VkPipeline pipeline = vk_create_compute_pipeline(ctx, "src/shaders/matmul.spv", pipe_layout);
+    VkPipeline pipeline = vk_create_compute_pipeline(ctx, "src/shaders/matmul.spv", ctx->universal_pipe_layout);
 
     if (pipeline == VK_NULL_HANDLE) {
         printf("Error: Check shader path.\n");
@@ -84,12 +80,7 @@ void kernel_matmul_vulkan_f32_forward(
     // --- PHASE 3: Pipeline & Setup complete ---
     clock_gettime(CLOCK_MONOTONIC, &t3);
 
-    vk_dispatch(ctx, pipeline, pipe_layout, buffers, 3, &params, group_x, group_y, 1);
-
-    VkResult wait_res = vkQueueWaitIdle(ctx->compute_queue);
-    if (wait_res != VK_SUCCESS) {
-        printf("CRITICAL: GPU crashed or was killed by the OS! Error code: %d\n", wait_res);
-    }
+    vk_dispatch(ctx, pipeline, ctx->universal_pipe_layout, buffers, 3, &params, group_x, group_y, 1);
 
     // --- PHASE 4: GPU Dispatch complete ---
     clock_gettime(CLOCK_MONOTONIC, &t4);
@@ -108,8 +99,6 @@ void kernel_matmul_vulkan_f32_forward(
     vk_free_tensor(ctx, &vk_out);
 
     vkDestroyPipeline(ctx->device, pipeline, NULL);
-    vkDestroyPipelineLayout(ctx->device, pipe_layout, NULL);
-    vkDestroyDescriptorSetLayout(ctx->device, desc_layout, NULL);
 
     // --- PHASE 6: Cleanup complete ---
     clock_gettime(CLOCK_MONOTONIC, &t6);

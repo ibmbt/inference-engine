@@ -3,7 +3,6 @@
 #include <stdlib.h>
 
 bool vk_init(VkContext* ctx) {
-
     // 1. Create Vulkan Instance
     VkApplicationInfo app_info = { 0 };
     app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
@@ -13,7 +12,6 @@ bool vk_init(VkContext* ctx) {
     app_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
     app_info.apiVersion = VK_API_VERSION_1_3;
 
-    // debugging
     const char* validation_layers[] = { "VK_LAYER_KHRONOS_validation" };
 
     VkInstanceCreateInfo create_info = { 0 };
@@ -39,7 +37,6 @@ bool vk_init(VkContext* ctx) {
     VkPhysicalDevice* devices = malloc(sizeof(VkPhysicalDevice) * device_count);
     vkEnumeratePhysicalDevices(ctx->instance, &device_count, devices);
 
-    // iterate and select a device that supports compute math.
     ctx->physical_device = VK_NULL_HANDLE;
     ctx->queue_family_index = UINT32_MAX;
 
@@ -50,7 +47,6 @@ bool vk_init(VkContext* ctx) {
         VkQueueFamilyProperties* queue_families = malloc(sizeof(VkQueueFamilyProperties) * queue_family_count);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &queue_family_count, queue_families);
 
-        // 3. find compute queue family index
         for (uint32_t j = 0; j < queue_family_count; j++) {
             if (queue_families[j].queueFlags & VK_QUEUE_COMPUTE_BIT) {
                 ctx->physical_device = devices[i];
@@ -69,12 +65,11 @@ bool vk_init(VkContext* ctx) {
         return false;
     }
 
-    // print the selected GPU name
     VkPhysicalDeviceProperties device_props;
     vkGetPhysicalDeviceProperties(ctx->physical_device, &device_props);
     printf("Selected GPU Device: %s\n", device_props.deviceName);
 
-    // 4. Creating logical device (the connection to the GPU)
+    // 4. Creating logical device with Push Descriptor extension
     float queue_priority = 1.0f;
     VkDeviceQueueCreateInfo queue_create_info = { 0 };
     queue_create_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -82,21 +77,30 @@ bool vk_init(VkContext* ctx) {
     queue_create_info.queueCount = 1;
     queue_create_info.pQueuePriorities = &queue_priority;
 
-    // Enable maintenance4 feature for better memory management
     VkPhysicalDeviceMaintenance4Features maint4_features = { 0 };
     maint4_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES;
     maint4_features.maintenance4 = VK_TRUE;
 
+    const char* device_extensions[] = { VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME };
+
     VkDeviceCreateInfo device_create_info = { 0 };
     device_create_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     device_create_info.pNext = &maint4_features;
-
     device_create_info.queueCreateInfoCount = 1;
     device_create_info.pQueueCreateInfos = &queue_create_info;
+    device_create_info.enabledExtensionCount = 1;
+    device_create_info.ppEnabledExtensionNames = device_extensions;
 
     if (vkCreateDevice(ctx->physical_device, &device_create_info, NULL, &ctx->device) != VK_SUCCESS) {
         printf("ERROR: Failed to create logical device connection.\n");
         vkDestroyInstance(ctx->instance, NULL);
+        return false;
+    }
+
+    // Load Push Descriptor function pointer directly from driver
+    ctx->vkCmdPushDescriptorSetKHR = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(ctx->device, "vkCmdPushDescriptorSetKHR");
+    if (!ctx->vkCmdPushDescriptorSetKHR) {
+        printf("ERROR: GPU does not support VK_KHR_push_descriptor.\n");
         return false;
     }
 
@@ -116,15 +120,22 @@ bool vk_init(VkContext* ctx) {
         return false;
     }
 
+    // 7. Create the universal layouts once
+    vk_create_universal_layout(ctx, &ctx->universal_desc_layout, &ctx->universal_pipe_layout);
+
     printf("Vulkan Context Initialized successfully!\n");
     return true;
 }
 
-// cleanup in reverse order of creation
-
 void vk_cleanup(VkContext* ctx) {
     if (!ctx) return;
 
+    if (ctx->universal_pipe_layout) {
+        vkDestroyPipelineLayout(ctx->device, ctx->universal_pipe_layout, NULL);
+    }
+    if (ctx->universal_desc_layout) {
+        vkDestroyDescriptorSetLayout(ctx->device, ctx->universal_desc_layout, NULL);
+    }
     if (ctx->command_pool) {
         vkDestroyCommandPool(ctx->device, ctx->command_pool, NULL);
     }

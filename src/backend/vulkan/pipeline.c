@@ -3,9 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// read spv into buffer
 char* vk_read_spv(const char* filename, size_t* file_length) {
-    // Open in read binary mode
     FILE* fp = fopen(filename, "rb");
     if (!fp) {
         printf("ERROR: Failed to open shader file %s\n", filename);
@@ -29,9 +27,7 @@ char* vk_read_spv(const char* filename, size_t* file_length) {
     return buffer;
 }
 
-// compile the shader and build the pipieline
 bool vk_create_universal_layout(VkContext* ctx, VkDescriptorSetLayout* out_desc_layout, VkPipelineLayout* out_pipe_layout) {
-    // 3 Buffer Slots (Input A, Input B, Output C)
     VkDescriptorSetLayoutBinding bindings[3] = { 0 };
     for (int i = 0; i < 3; i++) {
         bindings[i].binding = i;
@@ -42,11 +38,11 @@ bool vk_create_universal_layout(VkContext* ctx, VkDescriptorSetLayout* out_desc_
 
     VkDescriptorSetLayoutCreateInfo desc_info = { 0 };
     desc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    desc_info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     desc_info.bindingCount = 3;
     desc_info.pBindings = bindings;
     vkCreateDescriptorSetLayout(ctx->device, &desc_info, NULL, out_desc_layout);
 
-    // 1 Standardized Push Constant
     VkPushConstantRange push_constant = { 0 };
     push_constant.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
     push_constant.offset = 0;

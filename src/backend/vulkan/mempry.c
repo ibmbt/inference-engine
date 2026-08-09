@@ -2,7 +2,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-//find a valid memory type supported by the physical device
 static uint32_t find_memory_type(VkPhysicalDevice physical_device, uint32_t type_filter, VkMemoryPropertyFlags properties) {
     VkPhysicalDeviceMemoryProperties mem_properties;
     vkGetPhysicalDeviceMemoryProperties(physical_device, &mem_properties);
@@ -20,10 +19,9 @@ static uint32_t find_memory_type(VkPhysicalDevice physical_device, uint32_t type
 bool vk_allocate_tensor(VkContext* ctx, VkTensorBuffer* tensor, size_t size) {
     tensor->size = size;
 
-    // 1. Create the buffer
     VkBufferCreateInfo buffer_info = { 0 };
     buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-    buffer_info.size = size; // Logical math size
+    buffer_info.size = size;
     buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
     if (vkCreateBuffer(ctx->device, &buffer_info, NULL, &tensor->buffer) != VK_SUCCESS) {
@@ -31,11 +29,9 @@ bool vk_allocate_tensor(VkContext* ctx, VkTensorBuffer* tensor, size_t size) {
         return false;
     }
 
-    // 2. Check hardware alignment and size requirements
     VkMemoryRequirements mem_reqs;
     vkGetBufferMemoryRequirements(ctx->device, tensor->buffer, &mem_reqs);
 
-    // 3. Allocate memory 
     VkMemoryAllocateInfo alloc_info = { 0 };
     alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     alloc_info.allocationSize = mem_reqs.size;
@@ -52,7 +48,6 @@ bool vk_allocate_tensor(VkContext* ctx, VkTensorBuffer* tensor, size_t size) {
 
     vkBindBufferMemory(ctx->device, tensor->buffer, tensor->memory, 0);
 
-    // 4. Map the memory so CPU can read/write to it easily
     if (vkMapMemory(ctx->device, tensor->memory, 0, size, 0, &tensor->mapped_ptr) != VK_SUCCESS) {
         printf("ERROR: Failed to map tensor memory.\n");
         return false;
