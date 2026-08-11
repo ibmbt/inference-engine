@@ -1,6 +1,5 @@
 #version 460
 
-// flags = masking_flag
 layout(local_size_x = 16, local_size_y = 16) in;
 
 layout(push_constant) uniform PushConstants {
@@ -9,10 +8,10 @@ layout(push_constant) uniform PushConstants {
     uint N;
     uint K;
     float eps;
-    uint flags;
+    uint flags; 
 } params;
 
-layout(std430, set = 0, binding = 0) writeonly buffer bufferA { float A[]; };
+layout(std430, set = 0, binding = 0) buffer bufferA { float A[]; };
 
 void main() {
     uint col = gl_GlobalInvocationID.x;
@@ -21,6 +20,8 @@ void main() {
     if (row >= params.M || col >= params.N || col <= row) {
         return;
     }
-    float neginf = -1.0f / 0.0f;
-    A[row * params.N + col] = neginf * float(params.flags);
+    
+    if (params.flags == 1) {
+        A[row * params.N + col] = intBitsToFloat(int(0xFF800000)); 
+    }
 }

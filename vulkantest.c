@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <math.h>
 #include "inc/backend/vk_core.h"
 #include "inc/kernals/add.h"
 #include "inc/kernals/matmul.h"
@@ -7,6 +8,7 @@
 #include "inc/kernals/relu.h"
 #include "inc/kernals/silu.h"
 #include "inc/kernals/gelu.h"
+#include "inc/kernals/rmsnorm.h"
 
 void test_add(VkContext* ctx) {
     size_t N = 2048;
@@ -249,6 +251,50 @@ void test_gelu(VkContext* ctx) {
     free(X); free(Out_cpu); free(Out_gpu);
 }
 
+void test_rmsnorm(VkContext* ctx) {
+    size_t seq_len = 16;
+    size_t embed_dim = 256;
+    size_t N = seq_len * embed_dim;
+    float eps = 1e-5f;
+
+    size_t bytes_embed = N * sizeof(float);
+    size_t bytes_weight = embed_dim * sizeof(float);
+
+    float* embed = (float*)malloc(bytes_embed);
+    float* weight = (float*)malloc(bytes_weight);
+    float* y_cpu = (float*)malloc(bytes_embed);
+    float* y_gpu = (float*)malloc(bytes_embed);
+
+    for (size_t i = 0; i < N; i++) {
+        embed[i] = ((float)rand() / (float)RAND_MAX) * 2.0f - 1.0f;
+    }
+    for (size_t i = 0; i < embed_dim; i++) {
+        weight[i] = 1.0f;
+    }
+
+    kernel_rmsnorm_cpu_f32_forward(embed, weight, y_cpu, seq_len, embed_dim, eps);
+    kernel_rmsnorm_vulkan_f32_forward(ctx, embed, weight, y_gpu, seq_len, embed_dim, eps);
+
+    printf("\n[RMSNORM TEST]\n");
+    printf("CPU Result[0]: %f\n", y_cpu[0]);
+    printf("GPU Result[0]: %f\n", y_gpu[0]);
+
+    int mismatch = 0;
+    for (size_t i = 0; i < N; i++) {
+        if (fabsf(y_cpu[i] - y_gpu[i]) > 1e-4f) {
+            printf("MISMATCH at index %zu: CPU=%f, GPU=%f\n", i, y_cpu[i], y_gpu[i]);
+            mismatch = 1;
+            break;
+        }
+    }
+
+    if (!mismatch) {
+        printf("Status: SUCCESS (All %zu elements match!)\n", N);
+    }
+    printf("\n\n");
+
+    free(embed); free(weight); free(y_cpu); free(y_gpu);
+}
 
 int main() {
     VkContext ctx;
@@ -265,6 +311,7 @@ int main() {
         printf("[4] Test ReLU\n");
         printf("[5] Test SiLU\n");
         printf("[6] Test GeLU\n");
+        printf("[7] Test RMSNorm\n");
         printf("[0] Exit\n");
         printf("Select Test: ");
 
@@ -293,6 +340,9 @@ int main() {
             break;
         case 6:
             test_gelu(&ctx);
+            break;
+        case 7:
+            test_rmsnorm(&ctx);
             break;
         default:
             printf("\n[ Invalid choice. Try again. ]\n\n");
