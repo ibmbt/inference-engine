@@ -1,0 +1,40 @@
+#version 460
+
+layout(local_size_x = 256) in;
+
+layout(push_constant) uniform PushConstants {
+    uint batch;
+    uint M; // (Tokens)
+    uint N; // (Sequence Length)
+    uint K;
+    float eps;
+    uint flags; 
+} params;
+
+layout(std430, set = 0, binding = 0) readonly buffer Input { float X[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Weights { float W[]; }; 
+layout(std430, set = 0, binding = 2) writeonly buffer Output { float Y[]; };
+
+void main() {
+    uint row = gl_GlobalInvocationID.x;
+    
+    if (row >= params.M) return;
+
+    float row_max = -intBitsToFloat(int(0x7F800000));
+    for (uint col = 0; col < params.N; col++) {
+        float val = X[row * params.N + col];
+        if (val > row_max) {
+            row_max = val;
+        }
+    }
+
+    float sum_exp = 0.0;
+    for (uint col = 0; col < params.N; col++) {
+        sum_exp += exp(X[row * params.N + col] - row_max);
+    }
+
+    for (uint col = 0; col < params.N; col++) {
+        uint idx = row * params.N + col;
+        Y[idx] = exp(X[idx] - row_max) / sum_exp;
+    }
+}

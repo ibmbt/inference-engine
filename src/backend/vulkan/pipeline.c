@@ -27,9 +27,12 @@ char* vk_read_spv(const char* filename, size_t* file_length) {
     return buffer;
 }
 
+#define MAX_BUFFERS 6
+
 bool vk_create_universal_layout(VkContext* ctx, VkDescriptorSetLayout* out_desc_layout, VkPipelineLayout* out_pipe_layout) {
-    VkDescriptorSetLayoutBinding bindings[3] = { 0 };
-    for (int i = 0; i < 3; i++) {
+
+    VkDescriptorSetLayoutBinding bindings[MAX_BUFFERS] = { 0 };
+    for (int i = 0; i < MAX_BUFFERS; i++) {
         bindings[i].binding = i;
         bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         bindings[i].descriptorCount = 1;
@@ -39,7 +42,7 @@ bool vk_create_universal_layout(VkContext* ctx, VkDescriptorSetLayout* out_desc_
     VkDescriptorSetLayoutCreateInfo desc_info = { 0 };
     desc_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     desc_info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-    desc_info.bindingCount = 3;
+    desc_info.bindingCount = MAX_BUFFERS;
     desc_info.pBindings = bindings;
     vkCreateDescriptorSetLayout(ctx->device, &desc_info, NULL, out_desc_layout);
 
