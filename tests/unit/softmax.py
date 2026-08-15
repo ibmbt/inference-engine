@@ -32,7 +32,7 @@ for _ in range(num_test):
         pass
 
 if passed == num_test:
-    print(f"\033[92m[PASS]\033[0m softmax ({passed}/{num_test} tests passed)")
+    print(f"\033[92m[PASS]\033[0m kernel_softmax_cpu_f32_forward ({passed}/{num_test} tests passed)")
 else:
-    print(f"\033[91m[FAIL]\033[0m softmax ({passed}/{num_test} tests passed)")
+    print(f"\033[91m[FAIL]\033[0m kernel_softmax_cpu_f32_forward ({passed}/{num_test} tests passed)")
     

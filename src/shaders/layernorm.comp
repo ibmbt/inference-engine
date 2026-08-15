@@ -1,29 +1,69 @@
 #version 460
 
-layout(local_size_x = 16) in;
-// call this row by row; i.e. vector by vector
+layout(local_size_x = 256) in;
+
 layout(push_constant) uniform PushConstants {
     uint batch;
-    uint M;
-    uint N;
+    uint M; 
+    uint N; 
     uint K;
     float eps;
-    uint flags;
+    uint apply_mask; 
 } params;
 
-layout(std430, set = 0, binding = 0) readonly buffer bufferA { float weight[]; };
-layout(std430, set = 0, binding = 1) readonly buffer bufferB { float X[]; };
-layout(std430, set = 0, binding = 2) readonly buffer bufferC { float bias[]; };
-layout(std430, set = 0, binding = 3) writeonly buffer bufferD { float Y[]; };
-layout(std430, set = 0, binding = 4) buffer Data {
-    float mean;
-    float variance;
-} data;
+layout(std430, set = 0, binding = 0) readonly buffer Input { float X[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Weights { float W[]; }; 
+layout(std430, set = 0, binding = 2) readonly buffer Bias { float B[]; };
+layout(std430, set = 0, binding = 3) writeonly buffer Output { float Y[]; };
+
+shared float s_sum[256];
+shared float s_mean;
+shared float s_var_divisor;
 
 void main() {
-    uint i = gl_GlobalInvocationID.x;
-    if (i >= params.N)
-        return;
-        
-    Y[i] = weight[i] * ((X[i] - data.mean) / sqrt(data.variance + params.eps)) + bias[i];
+    uint tid = gl_LocalInvocationID.x;
+    uint row = gl_WorkGroupID.x; 
+    
+    if (row >= params.M) return;
+
+    // --- PHASE 1: Mean ---
+    float partial_sum = 0.0;
+    for (uint i = tid; i < params.N; i += 256) {
+        partial_sum += X[row * params.N + i];
+    }
+    s_sum[tid] = partial_sum;
+    barrier();
+
+    for (uint stride = 128; stride > 0; stride >>= 1) {
+        if (tid < stride) s_sum[tid] += s_sum[tid + stride];
+        barrier();
+    }
+
+    if (tid == 0) s_mean = s_sum[0] / float(params.N);
+    barrier();
+
+    // --- PHASE 2: Variance ---
+    float partial_var = 0.0;
+    for (uint i = tid; i < params.N; i += 256) {
+        float diff = X[row * params.N + i] - s_mean;
+        partial_var += diff * diff;
+    }
+    s_sum[tid] = partial_var;
+    barrier();
+
+    for (uint stride = 128; stride > 0; stride >>= 1) {
+        if (tid < stride) s_sum[tid] += s_sum[tid + stride];
+        barrier(); 
+    }
+
+    if (tid == 0) {
+        s_var_divisor = inversesqrt((s_sum[0] / float(params.N)) + params.eps);
+    }
+    barrier();
+
+    // --- PHASE 3: Normalize and Scale ---
+    for (uint i = tid; i < params.N; i += 256) {
+        uint idx = row * params.N + i;
+        Y[idx] = W[i] * ((X[idx] - s_mean) * s_var_divisor) + B[i];
+    }
 }

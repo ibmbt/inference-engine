@@ -10,6 +10,7 @@
 #include "inc/kernals/gelu.h"
 #include "inc/kernals/rmsnorm.h"
 #include "inc/kernals/softmax.h"
+#include "inc/kernals/layernorm.h"
 
 void test_add(VkContext* ctx) {
     size_t N = 2048;
@@ -337,6 +338,54 @@ void test_softmax(VkContext* ctx) {
     free(Y_gpu);
 }
 
+void test_layernorm(VkContext* ctx) {
+    size_t seq_len = 128;
+    size_t embed_dim = 2048;
+    size_t N = seq_len * embed_dim;
+    float eps = 1e-5f;
+
+    size_t bytes_embed = N * sizeof(float);
+    size_t bytes_weight = embed_dim * sizeof(float);
+
+    float* embed = (float*)malloc(bytes_embed);
+    float* weight = (float*)malloc(bytes_weight);
+    float* bias = (float*)malloc(bytes_weight);
+    float* y_cpu = (float*)malloc(bytes_embed);
+    float* y_gpu = (float*)malloc(bytes_embed);
+
+    for (size_t i = 0; i < N; i++) {
+        embed[i] = ((float)rand() / (float)RAND_MAX) * 2.0f - 1.0f;
+    }
+    for (size_t i = 0; i < embed_dim; i++) {
+        weight[i] = 1.0f;
+        bias[i] = 0.5f;
+    }
+
+    kernel_layernorm_cpu_f32_forward(embed, weight, bias, y_cpu, seq_len, embed_dim, eps);
+    kernel_layernorm_vulkan_f32_forward(ctx, embed, weight, bias, y_gpu, seq_len, embed_dim, eps);
+
+    printf("\n[LAYERNORM TEST]\n");
+    printf("CPU Result[0]: %f\n", y_cpu[0]);
+    printf("GPU Result[0]: %f\n", y_gpu[0]);
+
+    int mismatch = 0;
+    for (size_t i = 0; i < N; i++) {
+        if (fabsf(y_cpu[i] - y_gpu[i]) > 1e-4f) {
+            printf("MISMATCH at index %zu: CPU=%f, GPU=%f\n", i, y_cpu[i], y_gpu[i]);
+            mismatch = 1;
+            break;
+        }
+    }
+
+    if (!mismatch) {
+        printf("Status: SUCCESS (All %zu elements match!)\n", N);
+    }
+    printf("\n\n");
+
+    free(embed); free(weight); free(bias); free(y_cpu); free(y_gpu);
+}
+
+
 int main() {
     VkContext ctx;
     if (!vk_init(&ctx)) {
@@ -354,6 +403,7 @@ int main() {
         printf("[6] Test GeLU\n");
         printf("[7] Test RMSNorm\n");
         printf("[8] Test Softmax\n");
+        printf("[9] Test LayerNorm\n");
         printf("[0] Exit\n");
         printf("Select Test: ");
 
@@ -388,6 +438,9 @@ int main() {
             break;
         case 8:
             test_softmax(&ctx);
+            break;
+        case 9:
+            test_layernorm(&ctx);
             break;
         default:
             printf("\n[ Invalid choice. Try again. ]\n\n");

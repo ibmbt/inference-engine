@@ -3,6 +3,7 @@
 #include <time.h>
 #include <math.h>
 #include "blis.h"
+#include "../../inc/kernals/layernorm.h"
 
 void kernel_layernorm_cpu_f32_forward(
     const float* __restrict embed,
@@ -38,4 +39,48 @@ void kernel_layernorm_cpu_f32_forward(
             output_token[j] = fmaf(norm, weight[j], bias[j]);
         }
     }
+}
+
+
+void kernel_layernorm_vulkan_f32_forward(
+    VkContext* ctx,
+    const float* embed,
+    const float* weight,
+    const float* bias,
+    float* y,
+    const size_t seq_len,
+    const size_t embed_dim,
+    const float eps
+) {
+    size_t bytes_embed = seq_len * embed_dim * sizeof(float);
+    size_t bytes_weight = embed_dim * sizeof(float);
+
+    VkTensorBuffer vk_embed, vk_weight, vk_bias, vk_y;
+    vk_allocate_tensor(ctx, &vk_embed, bytes_embed);
+    vk_allocate_tensor(ctx, &vk_weight, bytes_weight);
+    vk_allocate_tensor(ctx, &vk_bias, bytes_weight);
+    vk_allocate_tensor(ctx, &vk_y, bytes_embed);
+
+    memcpy(vk_embed.mapped_ptr, embed, bytes_embed);
+    memcpy(vk_weight.mapped_ptr, weight, bytes_weight);
+    memcpy(vk_bias.mapped_ptr, bias, bytes_weight);
+    memset(vk_y.mapped_ptr, 0, bytes_embed);
+
+    VkPipeline pipeline = vk_create_compute_pipeline(ctx, "src/shaders/layernorm.spv", ctx->universal_pipe_layout);
+
+    VkTensorBuffer* buffers[] = { &vk_embed, &vk_weight, &vk_bias, &vk_y };
+    PushParams params = { 0 };
+    params.M = seq_len;
+    params.N = embed_dim;
+    params.eps = eps;
+
+    vk_dispatch(ctx, pipeline, ctx->universal_pipe_layout, buffers, 4, &params, seq_len, 1, 1);
+
+    memcpy(y, vk_y.mapped_ptr, bytes_embed);
+
+    vk_free_tensor(ctx, &vk_embed);
+    vk_free_tensor(ctx, &vk_weight);
+    vk_free_tensor(ctx, &vk_bias);
+    vk_free_tensor(ctx, &vk_y);
+    vkDestroyPipeline(ctx->device, pipeline, NULL);
 }

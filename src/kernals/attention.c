@@ -8,7 +8,7 @@
 #include "../../inc/kernals/softmax.h"
 #include "../../inc/kernals/attention.h"
 
-void attention(const float* __restrict Q, const float* __restrict K,
+void kernel_attention_cpu_f32_forward(const float* __restrict Q, const float* __restrict K,
     const float* __restrict V, const uint32_t n, const uint32_t d, float* __restrict out,
     const bool masked) {
 

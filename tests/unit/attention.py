@@ -7,7 +7,7 @@ import platform
 _EXT = {"Darwin": ".dylib", "Linux": ".so", "Windows": ".dll"}
 lib = ctypes.CDLL(f"build/libkernels{_EXT[platform.system()]}")
 
-lib.attention.argtypes = [
+lib.kernel_attention_cpu_f32_forward.argtypes = [
     np.ctypeslib.ndpointer(dtype=np.float32, flags="F_CONTIGUOUS"),
     np.ctypeslib.ndpointer(dtype=np.float32, flags="F_CONTIGUOUS"),
     np.ctypeslib.ndpointer(dtype=np.float32, flags="F_CONTIGUOUS"),
@@ -17,12 +17,10 @@ lib.attention.argtypes = [
     ctypes.c_bool
 ]
 
-lib.attention.restype = None
+lib.kernel_attention_cpu_f32_forward.restype = None
 
 num_test = 1000
 
-# L = 10
-# D = 20
 passed = 0
 for _ in range(num_test):
     L = np.random.randint(1, 64)
@@ -35,32 +33,28 @@ for _ in range(num_test):
     V = torch.from_numpy(V_np).unsqueeze(0).unsqueeze(0)
 
     res = F.scaled_dot_product_attention(
-        Q,
-        K,
-        V,
+        Q, K, V,
         is_causal=True,
         dropout_p=0.0,
     )
     res = np.asfortranarray(res.squeeze(0).squeeze(0).numpy())
     out = np.empty((L, D), dtype=np.float32, order="F")
-    lib.attention(
-        Q_np,
-        K_np,
-        V_np,
-        L,
-        D,
-        out,
-        True,
+    
+    lib.kernel_attention_cpu_f32_forward(
+        Q_np, K_np, V_np,
+        L, D, out, True,
     )
     try:
         assert (np.allclose(out, res, rtol=1e-5, atol=1e-6))
-        passed +=1
+        passed += 1
     except AssertionError:
-        # print(out)
-        # print("\n")
-        # print(res)
         pass
-print(f"(With masking) Passed: {passed}/{num_test}")
+
+if passed == num_test:
+    print(f"\033[92m[PASS]\033[0m kernel_attention_cpu_f32_forward w/ Masking ({passed}/{num_test} tests passed)")
+else:
+    print(f"\033[91m[FAIL]\033[0m kernel_attention_cpu_f32_forward w/ Masking ({passed}/{num_test} tests passed)")
+
 
 passed = 0
 for _ in range(num_test):
@@ -74,29 +68,24 @@ for _ in range(num_test):
     V = torch.from_numpy(V_np).unsqueeze(0).unsqueeze(0)
 
     res = F.scaled_dot_product_attention(
-        Q,
-        K,
-        V,
+        Q, K, V,
         is_causal=False,
         dropout_p=0.0,
     )
     res = np.asfortranarray(res.squeeze(0).squeeze(0).numpy())
     out = np.empty((L, D), dtype=np.float32, order="F")
-    lib.attention(
-        Q_np,
-        K_np,
-        V_np,
-        L,
-        D,
-        out,
-        False,
+    
+    lib.kernel_attention_cpu_f32_forward(
+        Q_np, K_np, V_np,
+        L, D, out, False,
     )
     try:
         assert (np.allclose(out, res, rtol=1e-5, atol=1e-6))
-        passed +=1
+        passed += 1
     except AssertionError:
-        # print(out)
-        # print("\n")
-        # print(res)
         pass
-print(f"(Without masking) Passed: {passed}/{num_test}")
+
+if passed == num_test:
+    print(f"\033[92m[PASS]\033[0m kernel_attention_cpu_f32_forward w/o Masking ({passed}/{num_test} tests passed)")
+else:
+    print(f"\033[91m[FAIL]\033[0m kernel_attention_cpu_f32_forward w/o Masking ({passed}/{num_test} tests passed)")

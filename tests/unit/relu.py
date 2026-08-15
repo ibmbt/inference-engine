@@ -28,9 +28,11 @@ for _ in range(num_test):
     
     try:
         assert (np.allclose(b, y, rtol=1e-3, atol=1e-4))
-        passed +=1
+        passed += 1
     except AssertionError:
         pass
 
-print(f"Passed: {passed}/{num_test}")
-    
+if passed == num_test:
+    print(f"\033[92m[PASS]\033[0m kernel_relu_cpu_f32_forward ({passed}/{num_test} tests passed)")
+else:
+    print(f"\033[91m[FAIL]\033[0m kernel_relu_cpu_f32_forward ({passed}/{num_test} tests passed)")

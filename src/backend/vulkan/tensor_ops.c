@@ -20,13 +20,16 @@ void vk_cmd_barrier(VkCommandBuffer cmd) {
     );
 }
 
+#define MAX_BUFFERS 6
+
+
 void vk_cmd_dispatch(VkContext* ctx, VkCommandBuffer cmd, VkPipeline pipeline,
     VkTensorBuffer** buffers, uint32_t buffer_count, PushParams* params,
     uint32_t group_x, uint32_t group_y, uint32_t group_z) {
 
     // 1. Prepare buffer bindings
-    VkDescriptorBufferInfo buffer_infos[3];
-    VkWriteDescriptorSet writes[3];
+    VkDescriptorBufferInfo buffer_infos[MAX_BUFFERS] = { 0 };
+    VkWriteDescriptorSet writes[MAX_BUFFERS];
     for (uint32_t i = 0; i < buffer_count; i++) {
         buffer_infos[i].buffer = buffers[i]->buffer;
         buffer_infos[i].offset = 0;

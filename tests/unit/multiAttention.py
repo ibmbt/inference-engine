@@ -8,7 +8,7 @@ import platform
 _EXT = {"Darwin": ".dylib", "Linux": ".so", "Windows": ".dll"}
 lib = ctypes.CDLL(f"build/libkernels{_EXT[platform.system()]}")
 
-lib.multiAttention.argtypes = [
+lib.kernel_multiattention_cpu_f32_forward.argtypes = [
     np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS"),
     np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS"),
     np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS"),
@@ -22,7 +22,7 @@ lib.multiAttention.argtypes = [
     ctypes.c_bool,
 ]
 
-lib.multiAttention.restype = None
+lib.kernel_multiattention_cpu_f32_forward.restype = None
 
 torch.set_grad_enabled(False)
 
@@ -33,9 +33,7 @@ D = 8
 NUM_HEADS = 2
 
 passed = 0
-
 for test in range(num_tests):
-
     X_np = np.random.randn(L, D).astype(np.float32)
 
     W_Q_np = np.random.randn(D, D).astype(np.float32)
@@ -72,53 +70,34 @@ for test in range(num_tests):
     )
 
     res, _ = mha(
-        X,
-        X,
-        X,
+        X, X, X,
         attn_mask=mask,
         need_weights=False,
     )
-    # print(res)
-    res = np.array(
-        res.squeeze(0).numpy()
-    )
+    res = np.array(res.squeeze(0).numpy())
 
     out = np.empty((L, D), dtype=np.float32, order="C")
 
-    lib.multiAttention(
-        W_Q_np,
-        W_K_np,
-        W_V_np,
-        X_np,
-        L,
-        D,
-        NUM_HEADS,
-        NUM_HEADS,
-        W_O_np,
-        out,
-        True,
+    lib.kernel_multiattention_cpu_f32_forward(
+        W_Q_np, W_K_np, W_V_np, X_np,
+        L, D, NUM_HEADS, NUM_HEADS,
+        W_O_np, out, True,
     )
 
     try:
-        np.testing.assert_allclose(
-            out,
-            res,
-            rtol=1e-3,
-            atol=1e-4,
-        )
+        np.testing.assert_allclose(out, res, rtol=1e-3, atol=1e-4)
         passed += 1
     except AssertionError as e:
-        print(out)
-        print("\n")
-        print(res)
         pass
 
-print(f"\n (Masked MHA)Passed: {passed}/{num_tests}")
+if passed == num_tests:
+    print(f"\033[92m[PASS]\033[0m Masked MHA ({passed}/{num_tests} tests passed)")
+else:
+    print(f"\033[91m[FAIL]\033[0m Masked MHA ({passed}/{num_tests} tests passed)")
+
 
 passed = 0
-
 for test in range(num_tests):
-
     X_np = np.random.randn(L, D).astype(np.float32)
 
     W_Q_np = np.random.randn(D, D).astype(np.float32)
@@ -150,67 +129,39 @@ for test in range(num_tests):
         torch.from_numpy(W_O_np.T)
     )
 
-    mask = nn.Transformer.generate_square_subsequent_mask(
-        L,
-        dtype=torch.float32,
-    )
-
     res, _ = mha(
-        X,
-        X,
-        X,
+        X, X, X,
         attn_mask=None,
         need_weights=False,
     )
 
-    res = np.array(
-        res.squeeze(0).numpy()
-    )
-
+    res = np.array(res.squeeze(0).numpy())
     out = np.empty((L, D), dtype=np.float32, order="C")
 
-    lib.multiAttention(
-        W_Q_np,
-        W_K_np,
-        W_V_np,
-        X_np,
-        L,
-        D,
-        NUM_HEADS,
-        NUM_HEADS,
-        W_O_np,
-        out,
-        False,
+    lib.kernel_multiattention_cpu_f32_forward(
+        W_Q_np, W_K_np, W_V_np, X_np,
+        L, D, NUM_HEADS, NUM_HEADS,
+        W_O_np, out, False,
     )
 
     try:
-        np.testing.assert_allclose(
-            out,
-            res,
-            rtol=1e-3,
-            atol=1e-4,
-        )
+        np.testing.assert_allclose(out, res, rtol=1e-3, atol=1e-4)
         passed += 1
     except AssertionError as e:
-        # print(f"\nTest {test} failed\n")
-        # print(e)
-        # print("\nC output:\n", out)
-        # print("\nPyTorch output:\n", res)
         pass
 
-print(f"\n (Without Mask MHA)Passed: {passed}/{num_tests}")
+if passed == num_tests:
+    print(f"\033[92m[PASS]\033[0m Without Mask MHA ({passed}/{num_tests} tests passed)")
+else:
+    print(f"\033[91m[FAIL]\033[0m Without Mask MHA ({passed}/{num_tests} tests passed)")
 
 
 B = 1  
-# L = 10
-# D = 20
-passed = 0
 NUM_Q_HEADS = 4
 NUM_KV_HEADS = 2
-num_tests = 1000
-
 HEAD_DIM = D // NUM_Q_HEADS
 
+passed = 0
 for _ in range(num_tests):
     X_np = np.random.randn(L, D).astype(np.float32)
     W_Q_np = np.random.randn(D, D).astype(np.float32)
@@ -244,36 +195,23 @@ for _ in range(num_tests):
     res = attn @ W_O
     res = res.squeeze(0).numpy()
     out = np.empty((L, D), dtype=np.float32, order="C")
-    lib.multiAttention(
-        W_Q_np,
-        W_K_np,
-        W_V_np,
-        X_np,
-        L,
-        D,
-        NUM_Q_HEADS,
-        NUM_KV_HEADS,
-        W_O_np,
-        out,
-        False,
+    
+    lib.kernel_multiattention_cpu_f32_forward(
+        W_Q_np, W_K_np, W_V_np, X_np,
+        L, D, NUM_Q_HEADS, NUM_KV_HEADS,
+        W_O_np, out, False,
     )
 
     try:
-        np.testing.assert_allclose(
-            out,
-            res,
-            rtol=1e-3,
-            atol=1e-4,
-        )
+        np.testing.assert_allclose(out, res, rtol=1e-3, atol=1e-4)
         passed += 1
     except AssertionError as e:
-        # print(f"\nTest {test} failed\n")
-        # print(e)
-        # print("\nC output:\n", out)
-        # print("\nPyTorch output:\n", res)
         pass
-print(f"\n (Without mask GQA)Passed: {passed}/{num_tests}")
 
+if passed == num_tests:
+    print(f"\033[92m[PASS]\033[0m Without Mask GQA ({passed}/{num_tests} tests passed)")
+else:
+    print(f"\033[91m[FAIL]\033[0m Without Mask GQA ({passed}/{num_tests} tests passed)")
 
 passed = 0
 for _ in range(num_tests):
@@ -309,32 +247,20 @@ for _ in range(num_tests):
     res = attn @ W_O
     res = res.squeeze(0).numpy()
     out = np.empty((L, D), dtype=np.float32, order="C")
-    lib.multiAttention(
-        W_Q_np,
-        W_K_np,
-        W_V_np,
-        X_np,
-        L,
-        D,
-        NUM_Q_HEADS,
-        NUM_KV_HEADS,
-        W_O_np,
-        out,
-        True,
+    
+    lib.kernel_multiattention_cpu_f32_forward(
+        W_Q_np, W_K_np, W_V_np, X_np,
+        L, D, NUM_Q_HEADS, NUM_KV_HEADS,
+        W_O_np, out, True,
     )
 
     try:
-        np.testing.assert_allclose(
-            out,
-            res,
-            rtol=1e-3,
-            atol=1e-4,
-        )
+        np.testing.assert_allclose(out, res, rtol=1e-3, atol=1e-4)
         passed += 1
     except AssertionError as e:
-        # print(f"\nTest {test} failed\n")
-        # print(e)
-        # print("\nC output:\n", out)
-        # print("\nPyTorch output:\n", res)
         pass
-print(f"\n (Masked GQA)Passed: {passed}/{num_tests}")
+
+if passed == num_tests:
+    print(f"\033[92m[PASS]\033[0m Masked GQA ({passed}/{num_tests} tests passed)")
+else:
+    print(f"\033[91m[FAIL]\033[0m Masked GQA ({passed}/{num_tests} tests passed)")
