@@ -9,6 +9,7 @@
 #include "inc/kernals/silu.h"
 #include "inc/kernals/gelu.h"
 #include "inc/kernals/rmsnorm.h"
+#include "inc/kernals/softmax.h"
 
 void test_add(VkContext* ctx) {
     size_t N = 2048;
@@ -252,8 +253,8 @@ void test_gelu(VkContext* ctx) {
 }
 
 void test_rmsnorm(VkContext* ctx) {
-    size_t seq_len = 16;
-    size_t embed_dim = 256;
+    size_t seq_len = 64;
+    size_t embed_dim = 1024;
     size_t N = seq_len * embed_dim;
     float eps = 1e-5f;
 
@@ -296,6 +297,46 @@ void test_rmsnorm(VkContext* ctx) {
     free(embed); free(weight); free(y_cpu); free(y_gpu);
 }
 
+void test_softmax(VkContext* ctx) {
+    uint32_t M = 64;  // Rows (Tokens)
+    uint32_t N = 1024; // Columns (Sequence Length)
+    size_t total_elements = M * N;
+    size_t bytes = total_elements * sizeof(float);
+
+    float* X = (float*)malloc(bytes);
+    float* Y_cpu = (float*)malloc(bytes);
+    float* Y_gpu = (float*)malloc(bytes);
+
+    for (size_t i = 0; i < total_elements; i++) {
+        X[i] = ((float)rand() / (float)RAND_MAX) * 10.0f - 5.0f;
+    }
+
+    kernel_softmax_cpu_f32_forward(X, Y_cpu, M, N);
+    kernel_softmax_vulkan_f32_forward(ctx, X, Y_gpu, M, N);
+
+    printf("\n[SOFTMAX TEST]\n");
+    printf("CPU Result[0]: %f\n", Y_cpu[0]);
+    printf("GPU Result[0]: %f\n", Y_gpu[0]);
+
+    int mismatch = 0;
+    for (size_t i = 0; i < total_elements; i++) {
+        if (fabsf(Y_cpu[i] - Y_gpu[i]) > 1e-4f) {
+            printf("MISMATCH at index %zu: CPU=%f, GPU=%f\n", i, Y_cpu[i], Y_gpu[i]);
+            mismatch = 1;
+            break;
+        }
+    }
+
+    if (!mismatch) {
+        printf("Status: SUCCESS (All %zu elements match!)\n", total_elements);
+    }
+    printf("\n\n");
+
+    free(X);
+    free(Y_cpu);
+    free(Y_gpu);
+}
+
 int main() {
     VkContext ctx;
     if (!vk_init(&ctx)) {
@@ -312,6 +353,7 @@ int main() {
         printf("[5] Test SiLU\n");
         printf("[6] Test GeLU\n");
         printf("[7] Test RMSNorm\n");
+        printf("[8] Test Softmax\n");
         printf("[0] Exit\n");
         printf("Select Test: ");
 
@@ -343,6 +385,9 @@ int main() {
             break;
         case 7:
             test_rmsnorm(&ctx);
+            break;
+        case 8:
+            test_softmax(&ctx);
             break;
         default:
             printf("\n[ Invalid choice. Try again. ]\n\n");

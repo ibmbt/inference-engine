@@ -6,13 +6,13 @@ import platform
 _EXT = {"Darwin": ".dylib", "Linux": ".so", "Windows": ".dll"}
 lib = ctypes.CDLL(f"build/libkernels{_EXT[platform.system()]}")
 
-lib.softmax.argtypes = [
+lib.kernel_softmax_cpu_f32_forward.argtypes = [
     np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS"),
     np.ctypeslib.ndpointer(dtype=np.float32, flags="C_CONTIGUOUS"),
     ctypes.c_uint32
 ]
 
-lib.softmax.restype = None
+lib.kernel_softmax_cpu_f32_forward.restype = None
 
 num_test = 1000
 length = np.random.randint(1, 512)
@@ -22,7 +22,7 @@ for _ in range(num_test):
     a = np.random.rand(length).astype(np.float32)
     c = np.empty_like(a).astype(np.float32)
 
-    lib.softmax(a, c, len(a))
+    lib.kernel_softmax_cpu_f32_forward(a, c, 1, len(a))
     x = torch.tensor(a)
     res = torch.softmax(x, dim = 0)
     try:
