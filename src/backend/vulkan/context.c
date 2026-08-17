@@ -47,17 +47,38 @@ bool vk_init(VkContext* ctx) {
         VkQueueFamilyProperties* queue_families = malloc(sizeof(VkQueueFamilyProperties) * queue_family_count);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &queue_family_count, queue_families);
 
+        uint32_t fallback_index = UINT32_MAX;
+
         for (uint32_t j = 0; j < queue_family_count; j++) {
-            if (queue_families[j].queueFlags & VK_QUEUE_COMPUTE_BIT) {
+            VkQueueFlags flags = queue_families[j].queueFlags;
+
+            // Safety check: ensure the family actually has queues available
+            if (queue_families[j].queueCount == 0) continue;
+
+            // Look for a Dedicated Compute Family (Compute yes, Graphics no)
+            if ((flags & VK_QUEUE_COMPUTE_BIT) && !(flags & VK_QUEUE_GRAPHICS_BIT)) {
                 ctx->physical_device = devices[i];
                 ctx->queue_family_index = j;
                 break;
             }
+
+            // Keep track of any family that can do compute as a fallback
+            if ((flags & VK_QUEUE_COMPUTE_BIT) && fallback_index == UINT32_MAX) {
+                fallback_index = j;
+            }
         }
+
+        // If no dedicated compute family was found, use the fallback combo family
+        if (ctx->queue_family_index == UINT32_MAX && fallback_index != UINT32_MAX) {
+            ctx->physical_device = devices[i];
+            ctx->queue_family_index = fallback_index;
+        }
+
         free(queue_families);
         if (ctx->physical_device != VK_NULL_HANDLE) break;
     }
     free(devices);
+
 
     if (ctx->physical_device == VK_NULL_HANDLE) {
         printf("ERROR: Failed to find a GPU that supports compute operations.\n");
@@ -101,6 +122,8 @@ bool vk_init(VkContext* ctx) {
     ctx->vkCmdPushDescriptorSetKHR = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr(ctx->device, "vkCmdPushDescriptorSetKHR");
     if (!ctx->vkCmdPushDescriptorSetKHR) {
         printf("ERROR: GPU does not support VK_KHR_push_descriptor.\n");
+        vkDestroyDevice(ctx->device, NULL);
+        vkDestroyInstance(ctx->instance, NULL);
         return false;
     }
 
