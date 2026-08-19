@@ -28,9 +28,13 @@ test: build
 clean:
 	rm -rf $(BUILD_DIR)
 	rm -f engine
+	rm -f inference
 
 clean-engine:
 	rm -f engine
+
+clean-inference:
+	rm -f inference
 	
 # --- VULKAN ADDITIONS ---:
 	rm -f engine
@@ -47,3 +51,6 @@ VK_SOURCES = $(wildcard src/backend/vulkan/*.c)
 
 engine: vulkantest.c $(SOURCES) $(VK_SOURCES) shaders
 	$(CC) -O3 -march=native -ffast-math $(INCLUDES) -o $@ vulkantest.c $(SOURCES) $(VK_SOURCES) $(LIBS)
+
+inference: inference.c $(SOURCES) $(VK_SOURCES) shaders
+	$(CC) -O3 -march=native -ffast-math $(INCLUDES) -o $@ inference.c $(SOURCES) $(VK_SOURCES) $(LIBS)
