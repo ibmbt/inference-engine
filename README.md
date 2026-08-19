@@ -5,7 +5,7 @@
 
 use your distros package manager to install the dependencies like dnf, apt etc
 ```bash
-sudo dnf install vulkan-loader vulkan-loader-devel vulkan-tools vulkan-validation-layers vulkan-validation-layers-devel mesa-vulkan-drivers mesa-vulkan-drivers.i686 glslc glm-devel glfw-devel
+sudo dnf install vulkan-loader vulkan-loader-devel vulkan-tools vulkan-validation-layers vulkan-validation-layers-devel mesa-vulkan-drivers mesa-vulkan-drivers.i686 glslc glm-devel glfw-devel blis-openmp blis-openmp-devel
 ```
 or alternatively run this command in project root to get dependencies
 ```bash

@@ -8,3 +8,5 @@ mesa-vulkan-drivers.i686
 glslc
 glm-devel
 glfw-devel
+blis-openmp
+blis-openmp-devel
