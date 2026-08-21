@@ -1,0 +1,9 @@
+libvulkan1
+libvulkan-dev
+vulkan-tools
+vulkan-validationlayers
+glslc
+libglm-dev
+libglfw3-dev
+libblis4-openmp
+libblis-openmp-dev

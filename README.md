@@ -17,6 +17,21 @@ sudo dnf install $(cat fedora-requirements.txt)
 sudo dpkg --add-architecture i386
 sudo apt update
 sudo apt install $(cat ubuntu-requirements.txt)
+
+# for debian arm installation:
+
+# 1. Add the Debian Backports repository safely
+echo "deb http://deb.debian.org/debian bookworm-backports main contrib non-free non-free-firmware" | sudo tee /etc/apt/sources.list.d/backports.list
+
+# 2. Update the package cache
+sudo apt update
+
+# 3. Install your standard tools and libraries from the main repo
+xargs -a debian-arm-requirements.txt sudo apt install -y
+
+# 4. Explicitly install the modern Vulkan drivers from Backports
+sudo apt install -t bookworm-backports mesa-vulkan-drivers -y
+
 ```
 ## Implemented Kernels
 list of all kernels implemented and optimized for speed and performance
