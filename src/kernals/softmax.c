@@ -19,7 +19,8 @@ void kernel_softmax_cpu_f32_forward(const float* __restrict x, float* __restrict
 			normalizer += y_row[c];
 		}
 
-		bli_sinvscalv(BLIS_NO_CONJUGATE, N, &normalizer, y_row, 1);
+		float inv_normalizer = 1.0f / normalizer;
+		bli_sscalv(BLIS_NO_CONJUGATE, N, &inv_normalizer, y_row, 1);
 	}
 }
 

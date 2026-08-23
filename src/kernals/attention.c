@@ -35,7 +35,8 @@ void kernel_attention_cpu_f32_forward(const float* __restrict Q, const float* __
     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_TRANSPOSE, n, n, d, &alpha, Q, 1,
         n, K, 1, n, &beta, score, n, 1);
 
-    bli_sinvscalv(BLIS_NO_CONJUGATE, score_dim, &sqrt_d, score, 1);
+    float inv_sqrt_d = 1.0f / sqrt_d;
+    bli_sscalv(BLIS_NO_CONJUGATE, score_dim, &inv_sqrt_d, score, 1);
 
     bli_ssetm(BLIS_NO_CONJUGATE, 1, BLIS_NONUNIT_DIAG, BLIS_UPPER, n, n, &min, mask, n, 1);
     bli_saddm(1, BLIS_NONUNIT_DIAG, BLIS_UPPER, BLIS_NO_TRANSPOSE, n, n, mask, n, 1, score, n, 1);
