@@ -40,6 +40,8 @@ bool vk_init(VkContext* ctx) {
     ctx->physical_device = VK_NULL_HANDLE;
     ctx->queue_family_index = UINT32_MAX;
 
+    int best_score = -1; // Track the highest score across all devices
+
     for (uint32_t i = 0; i < device_count; i++) {
         uint32_t queue_family_count = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &queue_family_count, NULL);
@@ -47,35 +49,51 @@ bool vk_init(VkContext* ctx) {
         VkQueueFamilyProperties* queue_families = malloc(sizeof(VkQueueFamilyProperties) * queue_family_count);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &queue_family_count, queue_families);
 
+        uint32_t current_queue_index = UINT32_MAX;
         uint32_t fallback_index = UINT32_MAX;
 
+        // 1. Find a valid compute queue for this specific device
         for (uint32_t j = 0; j < queue_family_count; j++) {
             VkQueueFlags flags = queue_families[j].queueFlags;
-
-            // Safety check: ensure the family actually has queues available
             if (queue_families[j].queueCount == 0) continue;
 
-            // Look for a Dedicated Compute Family (Compute yes, Graphics no)
             if ((flags & VK_QUEUE_COMPUTE_BIT) && !(flags & VK_QUEUE_GRAPHICS_BIT)) {
-                ctx->physical_device = devices[i];
-                ctx->queue_family_index = j;
+                current_queue_index = j; // Dedicated compute
                 break;
             }
-
-            // Keep track of any family that can do compute as a fallback
             if ((flags & VK_QUEUE_COMPUTE_BIT) && fallback_index == UINT32_MAX) {
-                fallback_index = j;
+                fallback_index = j; // Combo fallback
             }
         }
 
-        // If no dedicated compute family was found, use the fallback combo family
-        if (ctx->queue_family_index == UINT32_MAX && fallback_index != UINT32_MAX) {
-            ctx->physical_device = devices[i];
-            ctx->queue_family_index = fallback_index;
+        if (current_queue_index == UINT32_MAX && fallback_index != UINT32_MAX) {
+            current_queue_index = fallback_index;
+        }
+
+        // 2. If it can run compute, score it based on hardware architecture
+        if (current_queue_index != UINT32_MAX) {
+            VkPhysicalDeviceProperties props;
+            vkGetPhysicalDeviceProperties(devices[i], &props);
+
+            int score = 0;
+
+            // Prioritize dedicated PCIe hardware first
+            if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) score = 3000;
+            // Prioritize integrated silicon (like the Mali-G31) second
+            else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) score = 2000;
+            // CPU fallbacks get the lowest passing score
+            else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) score = 1000;
+
+            // Only lock it in if it beats the previous best device
+            if (score > best_score) {
+                best_score = score;
+                ctx->physical_device = devices[i];
+                ctx->queue_family_index = current_queue_index;
+            }
         }
 
         free(queue_families);
-        if (ctx->physical_device != VK_NULL_HANDLE) break;
+        // Notice the 'break' is gone. We must check every device in the array.
     }
     free(devices);
 
@@ -89,7 +107,6 @@ bool vk_init(VkContext* ctx) {
     VkPhysicalDeviceProperties device_props;
     vkGetPhysicalDeviceProperties(ctx->physical_device, &device_props);
     printf("Selected GPU Device: %s\n", device_props.deviceName);
-
     // 4. Creating logical device with Push Descriptor extension
     float queue_priority = 1.0f;
     VkDeviceQueueCreateInfo queue_create_info = { 0 };
