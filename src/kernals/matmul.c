@@ -3,7 +3,7 @@
 #include "../../inc/kernals/matmul.h"
 #include <string.h>
 #include <time.h>
-#include <blis/blis.h>
+#include "blis.h"
 
 #define WORKGROUP_SIZE 16
 #define CALC_MS(start, end) (((end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9) * 1000.0)

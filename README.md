@@ -27,6 +27,8 @@ sudo apt update
 xargs -a debian-arm-requirements.txt sudo apt install -y
 # 4. Explicitly install the modern Vulkan drivers from Backports
 sudo apt install -t bookworm-backports mesa-vulkan-drivers -y
+
+# use if needed for mali devices export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
 ```
 ## Implemented Kernels
 list of all kernels implemented and optimized for speed and performance
