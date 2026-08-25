@@ -12,13 +12,17 @@ bool vk_init(VkContext* ctx) {
     app_info.engineVersion = VK_MAKE_VERSION(1, 0, 0);
     app_info.apiVersion = VK_API_VERSION_1_3;
 
-    const char* validation_layers[] = { "VK_LAYER_KHRONOS_validation" };
+    // const char* validation_layers[] = { "VK_LAYER_KHRONOS_validation" };
+    const char* validation_layers[] = {};
 
     VkInstanceCreateInfo create_info = { 0 };
     create_info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     create_info.pApplicationInfo = &app_info;
-    create_info.enabledLayerCount = 1;
-    create_info.ppEnabledLayerNames = validation_layers;
+    // create_info.enabledLayerCount = 1;
+    // create_info.ppEnabledLayerNames = validation_layers;
+    create_info.enabledLayerCount = 0;
+    create_info.ppEnabledLayerNames = NULL;
+
 
     if (vkCreateInstance(&create_info, NULL, &ctx->instance) != VK_SUCCESS) {
         printf("ERROR: Failed to create Vulkan instance. (Tip: Check your Fedora validation layer packages)\n");

@@ -24,7 +24,7 @@ echo "deb http://deb.debian.org/debian bookworm-backports main contrib non-free 
 # 2. Update the package cache
 sudo apt update
 # 3. Install your standard tools and libraries from the main repo
-xargs -a debian-arm-requirements.txt sudo apt install -y
+xargs -a arm-debian-requirements.txt sudo apt install -y
 # 4. Explicitly install the modern Vulkan drivers from Backports
 sudo apt install -t bookworm-backports mesa-vulkan-drivers -y
 
