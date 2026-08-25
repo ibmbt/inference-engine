@@ -32,8 +32,8 @@ void kernel_attention_cpu_f32_forward(const float* __restrict Q, const float* __
 
     float sqrt_d = sqrtf((float)d);
 
-    bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_TRANSPOSE, n, n, d, &alpha, Q, 1,
-        n, K, 1, n, &beta, score, n, 1);
+    bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_TRANSPOSE, n, n, d, &alpha, (float*)Q, 1,
+        n, (float*)K, 1, n, &beta, score, n, 1);
 
     float inv_sqrt_d = 1.0f / sqrt_d;
     bli_sscalv(BLIS_NO_CONJUGATE, score_dim, &inv_sqrt_d, score, 1);
@@ -44,7 +44,7 @@ void kernel_attention_cpu_f32_forward(const float* __restrict Q, const float* __
     kernel_softmax_cpu_f32_forward(score, probs, n, n);
 
     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, d, n, &alpha, probs, n,
-        1, V, 1, n, &beta, out, 1, n);
+        1, (float*)V, 1, n, &beta, out, 1, n);
 
     free(score);
     free(probs);

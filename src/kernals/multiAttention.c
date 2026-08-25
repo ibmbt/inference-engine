@@ -21,17 +21,17 @@ void kernel_multiattention_cpu_f32_forward(const float* __restrict W_Q, const fl
      float alpha = 1.0f;
      float beta = 0.0f;
 
-     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, d, d, &alpha, X, d, 1, W_Q,
+     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, d, d, &alpha, (float*)X, d, 1, (float*)W_Q,
           d, 1, &beta, Q, 1, n);
-     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, dims, d, &alpha, X, d, 1, W_K,
+     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, dims, d, &alpha, (float*)X, d, 1, (float*)W_K,
           dims, 1, &beta, K, 1, n);
-     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, dims, d, &alpha, X, d, 1, W_V,
+     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, dims, d, &alpha, (float*)X, d, 1, (float*)W_V,
           dims, 1, &beta, V, 1, n);
      for (int i = 0;i < q_h;i++) {
           uint32_t group_idx = i / group_size;
           kernel_attention_cpu_f32_forward((Q + (i * n * q_cols)), (K + (group_idx * n * q_cols)),
                (V + (group_idx * n * q_cols)), n, q_cols, (res + (i * n * q_cols)), masked);
      }
-     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, d, d, &alpha, res, 1, n, W_O,
-          d, 1, &beta, out, d, 1);
+     bli_sgemm(BLIS_NO_TRANSPOSE, BLIS_NO_TRANSPOSE, n, d, d, &alpha, (float*)res, 1, n, (float*)W_O,
+          d, 1, &beta, (float*)out, d, 1);
 }
