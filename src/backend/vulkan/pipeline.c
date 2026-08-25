@@ -44,7 +44,10 @@ bool vk_create_universal_layout(VkContext* ctx, VkDescriptorSetLayout* out_desc_
     desc_info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
     desc_info.bindingCount = MAX_BUFFERS;
     desc_info.pBindings = bindings;
-    vkCreateDescriptorSetLayout(ctx->device, &desc_info, NULL, out_desc_layout);
+    if (!vk_check(vkCreateDescriptorSetLayout(ctx->device, &desc_info, NULL, out_desc_layout),
+        "vkCreateDescriptorSetLayout")) {
+        return false;
+    }
 
     VkPushConstantRange push_constant = { 0 };
     push_constant.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -58,7 +61,13 @@ bool vk_create_universal_layout(VkContext* ctx, VkDescriptorSetLayout* out_desc_
     pipe_info.pushConstantRangeCount = 1;
     pipe_info.pPushConstantRanges = &push_constant;
 
-    return vkCreatePipelineLayout(ctx->device, &pipe_info, NULL, out_pipe_layout) == VK_SUCCESS;
+    if (!vk_check(vkCreatePipelineLayout(ctx->device, &pipe_info, NULL, out_pipe_layout),
+        "vkCreatePipelineLayout")) {
+        vkDestroyDescriptorSetLayout(ctx->device, *out_desc_layout, NULL);
+        *out_desc_layout = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
 }
 
 VkPipeline vk_create_compute_pipeline(VkContext* ctx, const char* spv_path, VkPipelineLayout layout) {
@@ -72,7 +81,11 @@ VkPipeline vk_create_compute_pipeline(VkContext* ctx, const char* spv_path, VkPi
     module_info.pCode = (uint32_t*)code;
 
     VkShaderModule shader_module;
-    vkCreateShaderModule(ctx->device, &module_info, NULL, &shader_module);
+    if (!vk_check(vkCreateShaderModule(ctx->device, &module_info, NULL, &shader_module),
+        "vkCreateShaderModule")) {
+        free(code);
+        return VK_NULL_HANDLE;
+    }
     free(code);
 
     VkComputePipelineCreateInfo pipeline_info = { 0 };
@@ -83,8 +96,12 @@ VkPipeline vk_create_compute_pipeline(VkContext* ctx, const char* spv_path, VkPi
     pipeline_info.stage.pName = "main";
     pipeline_info.layout = layout;
 
-    VkPipeline pipeline;
-    vkCreateComputePipelines(ctx->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline);
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (!vk_check(vkCreateComputePipelines(ctx->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline),
+        "vkCreateComputePipelines")) {
+        vkDestroyShaderModule(ctx->device, shader_module, NULL);
+        return VK_NULL_HANDLE;
+    }
     vkDestroyShaderModule(ctx->device, shader_module, NULL);
 
     return pipeline;

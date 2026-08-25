@@ -24,8 +24,7 @@ bool vk_allocate_tensor(VkContext* ctx, VkTensorBuffer* tensor, size_t size) {
     buffer_info.size = size;
     buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
-    if (vkCreateBuffer(ctx->device, &buffer_info, NULL, &tensor->buffer) != VK_SUCCESS) {
-        printf("ERROR: Failed to create buffer.\n");
+    if (!vk_check(vkCreateBuffer(ctx->device, &buffer_info, NULL, &tensor->buffer), "vkCreateBuffer")) {
         return false;
     }
 
@@ -41,15 +40,25 @@ bool vk_allocate_tensor(VkContext* ctx, VkTensorBuffer* tensor, size_t size) {
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
     );
 
-    if (vkAllocateMemory(ctx->device, &alloc_info, NULL, &tensor->memory) != VK_SUCCESS) {
-        printf("ERROR: Failed to allocate device memory.\n");
+    if (!vk_check(vkAllocateMemory(ctx->device, &alloc_info, NULL, &tensor->memory), "vkAllocateMemory")) {
+        vkDestroyBuffer(ctx->device, tensor->buffer, NULL);
+        tensor->buffer = VK_NULL_HANDLE;
         return false;
     }
 
-    vkBindBufferMemory(ctx->device, tensor->buffer, tensor->memory, 0);
+    if (!vk_check(vkBindBufferMemory(ctx->device, tensor->buffer, tensor->memory, 0), "vkBindBufferMemory")) {
+        vkDestroyBuffer(ctx->device, tensor->buffer, NULL);
+        vkFreeMemory(ctx->device, tensor->memory, NULL);
+        tensor->buffer = VK_NULL_HANDLE;
+        tensor->memory = VK_NULL_HANDLE;
+        return false;
+    }
 
-    if (vkMapMemory(ctx->device, tensor->memory, 0, size, 0, &tensor->mapped_ptr) != VK_SUCCESS) {
-        printf("ERROR: Failed to map tensor memory.\n");
+    if (!vk_check(vkMapMemory(ctx->device, tensor->memory, 0, size, 0, &tensor->mapped_ptr), "vkMapMemory")) {
+        vkDestroyBuffer(ctx->device, tensor->buffer, NULL);
+        vkFreeMemory(ctx->device, tensor->memory, NULL);
+        tensor->buffer = VK_NULL_HANDLE;
+        tensor->memory = VK_NULL_HANDLE;
         return false;
     }
 

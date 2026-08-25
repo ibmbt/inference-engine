@@ -65,35 +65,41 @@ void vk_dispatch(VkContext* ctx, VkPipeline pipeline, VkPipelineLayout layout,
     cmd_info.commandBufferCount = 1;
 
     VkCommandBuffer cmd;
-    vkAllocateCommandBuffers(ctx->device, &cmd_info, &cmd);
+    if (!vk_check(vkAllocateCommandBuffers(ctx->device, &cmd_info, &cmd), "vkAllocateCommandBuffers")) {
+        return;
+    }
 
     VkCommandBufferBeginInfo begin_info = { 0 };
     begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    vkBeginCommandBuffer(cmd, &begin_info);
+    if (!vk_check(vkBeginCommandBuffer(cmd, &begin_info), "vkBeginCommandBuffer")) {
+        vkFreeCommandBuffers(ctx->device, ctx->command_pool, 1, &cmd);
+        return;
+    }
 
     vk_cmd_dispatch(ctx, cmd, pipeline, buffers, buffer_count, params, group_x, group_y, group_z);
 
-    vkEndCommandBuffer(cmd);
+    if (!vk_check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer")) {
+        vkFreeCommandBuffers(ctx->device, ctx->command_pool, 1, &cmd);
+        return;
+    }
 
     VkSubmitInfo submit_info = { 0 };
     submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit_info.commandBufferCount = 1;
     submit_info.pCommandBuffers = &cmd;
 
-    if (vkQueueSubmit(ctx->compute_queue, 1, &submit_info, VK_NULL_HANDLE) != VK_SUCCESS) {
-        printf("\n[ENGINE PANIC] Failed to submit command buffer to GPU queue.\n");
+    if (!vk_check(vkQueueSubmit(ctx->compute_queue, 1, &submit_info, VK_NULL_HANDLE), "vkQueueSubmit")) {
+        printf("[ENGINE PANIC] Failed to submit command buffer to GPU queue.\n");
+        vkFreeCommandBuffers(ctx->device, ctx->command_pool, 1, &cmd);
         exit(EXIT_FAILURE);
     }
 
     VkResult wait_result = vkQueueWaitIdle(ctx->compute_queue);
-    if (wait_result != VK_SUCCESS) {
+    if (!vk_check(wait_result, "vkQueueWaitIdle")) {
         if (wait_result == VK_ERROR_DEVICE_LOST) {
-            printf("\nVK_ERROR_DEVICE_LOST!\n");
-            printf("The OS watchdog killed the GPU process. shader took too long to execute.\n");
+            printf("The OS watchdog likely killed the GPU process because a shader took too long.\n");
         }
-        else {
-            printf("\nvkQueueWaitIdle failed with error code: %d\n", wait_result);
-        }
+        vkFreeCommandBuffers(ctx->device, ctx->command_pool, 1, &cmd);
         exit(EXIT_FAILURE);
     }
 

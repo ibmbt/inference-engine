@@ -24,14 +24,16 @@ bool vk_init(VkContext* ctx) {
     create_info.ppEnabledLayerNames = NULL;
 
 
-    if (vkCreateInstance(&create_info, NULL, &ctx->instance) != VK_SUCCESS) {
-        printf("ERROR: Failed to create Vulkan instance. (Tip: Check your Fedora validation layer packages)\n");
+    if (!vk_check(vkCreateInstance(&create_info, NULL, &ctx->instance), "vkCreateInstance")) {
         return false;
     }
 
     // 2. choose physical device (GPU) that supports compute operations
     uint32_t device_count = 0;
-    vkEnumeratePhysicalDevices(ctx->instance, &device_count, NULL);
+    if (!vk_check(vkEnumeratePhysicalDevices(ctx->instance, &device_count, NULL), "vkEnumeratePhysicalDevices")) {
+        vkDestroyInstance(ctx->instance, NULL);
+        return false;
+    }
     if (device_count == 0) {
         printf("ERROR: No GPUs found with Vulkan support!\n");
         vkDestroyInstance(ctx->instance, NULL);
@@ -39,7 +41,16 @@ bool vk_init(VkContext* ctx) {
     }
 
     VkPhysicalDevice* devices = malloc(sizeof(VkPhysicalDevice) * device_count);
-    vkEnumeratePhysicalDevices(ctx->instance, &device_count, devices);
+    if (!devices) {
+        printf("ERROR: Failed to allocate physical device list.\n");
+        vkDestroyInstance(ctx->instance, NULL);
+        return false;
+    }
+    if (!vk_check(vkEnumeratePhysicalDevices(ctx->instance, &device_count, devices), "vkEnumeratePhysicalDevices")) {
+        free(devices);
+        vkDestroyInstance(ctx->instance, NULL);
+        return false;
+    }
 
     ctx->physical_device = VK_NULL_HANDLE;
     ctx->queue_family_index = UINT32_MAX;
@@ -133,8 +144,7 @@ bool vk_init(VkContext* ctx) {
     device_create_info.enabledExtensionCount = 1;
     device_create_info.ppEnabledExtensionNames = device_extensions;
 
-    if (vkCreateDevice(ctx->physical_device, &device_create_info, NULL, &ctx->device) != VK_SUCCESS) {
-        printf("ERROR: Failed to create logical device connection.\n");
+    if (!vk_check(vkCreateDevice(ctx->physical_device, &device_create_info, NULL, &ctx->device), "vkCreateDevice")) {
         vkDestroyInstance(ctx->instance, NULL);
         return false;
     }
@@ -157,15 +167,19 @@ bool vk_init(VkContext* ctx) {
     pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     pool_info.queueFamilyIndex = ctx->queue_family_index;
 
-    if (vkCreateCommandPool(ctx->device, &pool_info, NULL, &ctx->command_pool) != VK_SUCCESS) {
-        printf("ERROR: Failed to create command pool.\n");
+    if (!vk_check(vkCreateCommandPool(ctx->device, &pool_info, NULL, &ctx->command_pool), "vkCreateCommandPool")) {
         vkDestroyDevice(ctx->device, NULL);
         vkDestroyInstance(ctx->instance, NULL);
         return false;
     }
 
     // 7. Create the universal layouts once
-    vk_create_universal_layout(ctx, &ctx->universal_desc_layout, &ctx->universal_pipe_layout);
+    if (!vk_create_universal_layout(ctx, &ctx->universal_desc_layout, &ctx->universal_pipe_layout)) {
+        vkDestroyCommandPool(ctx->device, ctx->command_pool, NULL);
+        vkDestroyDevice(ctx->device, NULL);
+        vkDestroyInstance(ctx->instance, NULL);
+        return false;
+    }
 
     printf("Vulkan Context Initialized successfully!\n");
     return true;
