@@ -1,71 +1,122 @@
-# Vulkan Modular Transformer Inference Engine
+# Vulkan Transformer Inference Engine
 
-A lightweight, architecture-independent transformer inference engine written in C and Vulkan Compute shaders. It provides high-performance kernel implementations for CPU (accelerated with BLIS and OpenMP) and GPU (accelerated via Vulkan SPIR-V compute pipelines), targeting architectures such as LLaMA and GPT-2.
+A from-scratch transformer inference engine written in **C** with **Vulkan compute shaders**, targeting transformer architectures such as GPT-2 and LLaMA on any device with a Vulkan driver: discrete and integrated desktop GPUs as well as ARM boards (Mali / Panfrost). A **BLIS**-accelerated CPU path serves as both the reference implementation and the fallback.
+
+The transformer building blocks (matmul, normalization, activations, softmax, attention, MHA/GQA) are implemented and validated against PyTorch (CPU) and against the CPU reference (Vulkan).
+
+---
 
 ## Table of Contents
 
-- [Directory Structure](#directory-structure)
-- [Prerequisites & Installation](#prerequisites--installation)
-  - [Fedora](#fedora)
-  - [Ubuntu](#ubuntu)
-  - [Debian (ARM / Embedded)](#debian-arm--embedded)
-  - [Building BLIS from Source](#building-blis-from-source-optional--recommended)
-- [Build System & Commands](#build-system--commands)
-- [Running the Engine](#running-the-engine)
-  - [Interactive Kernel Test Suite](#1-interactive-kernel-test-suite)
-  - [End-to-End Inference](#2-end-to-end-inference)
-- [Implemented Kernels & Design Choices](#implemented-kernels--design-choices)
-- [Testing & Verification](#testing--verification)
+- [What's implemented](#whats-implemented)
+- [Architecture](#architecture)
+- [Directory structure](#directory-structure)
+- [Prerequisites & installation](#prerequisites--installation)
+- [Building](#building)
+- [Running](#running)
+- [Using the kernels from C](#using-the-kernels-from-c)
+- [Testing & verification](#testing--verification)
 
-## Directory Structure
+---
+
+## What's implemented
+
+### Kernels
+
+| Op | CPU (C / BLIS) | Vulkan (GLSL → SPIR-V) | Validated against |
+|---|:-:|:-:|---|
+| **MatMul** `C = A·B` | Yes (`bli_sgemm`) | Yes | CPU ↔ GPU (`./engine`) |
+| **Add** (element-wise) | Yes | Yes | CPU ↔ GPU |
+| **Scale** (in-place `x *= α`) | Yes | Yes | CPU ↔ GPU |
+| **ReLU** | Yes | Yes | PyTorch + CPU ↔ GPU |
+| **SiLU / Swish** | Yes | Yes | PyTorch + CPU ↔ GPU |
+| **GELU** (tanh approx.) | Yes | Yes | PyTorch + CPU ↔ GPU |
+| **Sigmoid** | Yes | Shader only | PyTorch |
+| **Softmax** (row-wise, numerically stable) | Yes | Yes | PyTorch + CPU ↔ GPU |
+| **RMSNorm** | Yes | Yes (shared-memory reduction) | PyTorch + CPU ↔ GPU |
+| **LayerNorm** | Yes | Yes (shared-memory reduction) | PyTorch + CPU ↔ GPU |
+| **Scaled dot-product attention** (optional causal mask) | Yes | No (causal-mask shader only) | PyTorch `scaled_dot_product_attention` |
+| **Multi-Head Attention (MHA)** | Yes | No | PyTorch `nn.MultiheadAttention` |
+| **Grouped-Query Attention (GQA)** | Yes | No | PyTorch SDPA `enable_gqa=True` |
+
+### Vulkan backend
+
+- **Automatic device selection.** It scores every physical device (discrete > integrated > CPU/software) and prefers a **dedicated compute queue** (async compute) over a graphics+compute queue.
+- **Push descriptors** (`VK_KHR_push_descriptor`) with **one universal pipeline layout**: 6 storage-buffer bindings plus a 24-byte push-constant block, shared by every shader. No descriptor pools or sets to manage.
+- **Universal push constants** (`PushParams { batch, M, N, K, eps, flags }`), so every kernel uses the same ABI.
+- **Readable error reporting.** `vk_check()` prints the failing call, the `VkResult` name and code, and hints for device-lost or out-of-memory errors.
+- **Command-recording helpers** (`vk_cmd_dispatch`, `vk_cmd_barrier`) for recording dispatches and compute-to-compute barriers into a caller-owned command buffer.
+
+### Validation programs
+
+- **`./inference`** runs a small transformer-style FFN block (RMSNorm → MatMul → bias → GELU/SiLU/ReLU mix → MatMul → bias → residual → LayerNorm → classifier → Softmax). It runs the block on both CPU and Vulkan and compares all 13 intermediate tensors step by step.
+- **`./engine`** is an interactive harness that runs each Vulkan kernel on large tensors (up to 4M elements, 1024³ matmul) against the CPU reference and reports MatMul throughput.
+- **`make test`** runs the PyTorch reference suite: 9 test scripts, with 100–1000 randomised cases each, for the CPU kernels.
+
+---
+
+## Architecture
+
+```
+            ┌──────────────────────────────────────────────┐
+            │  inference.c / vulkantest.c / Python (ctypes)│
+            └───────────────┬──────────────────────────────┘
+                            │  kernel_<op>_{cpu,vulkan}_f32_forward(...)
+            ┌───────────────┴──────────────────────────────┐
+            │            src/kernals/*.c                   │
+            │  CPU path: plain C / BLIS                    │
+            │  GPU path: upload → dispatch → download      │
+            └───────┬───────────────────────────┬──────────┘
+                    │                           │
+      ┌─────────────┴───────────┐   ┌───────────┴──────────────────┐
+      │ BLIS (sgemm, scalv, …)  │   │ src/backend/vulkan/          │
+      └─────────────────────────┘   │  context.c  – instance/device│
+                                    │  memory.c   – tensor buffers │
+                                    │  pipeline.c – SPIR-V/layouts │
+                                    │  tensor_ops.c – dispatch     │
+                                    └───────────┬──────────────────┘
+                                                │
+                                    ┌───────────┴──────────────────┐
+                                    │ src/shaders/*.comp → *.spv   │
+                                    └──────────────────────────────┘
+```
+
+Every op has the same naming scheme: `kernel_<op>_cpu_f32_forward(...)` and `kernel_<op>_vulkan_f32_forward(VkContext*, ...)`. Both take and return **host pointers**. Each Vulkan call allocates GPU buffers, uploads the data, dispatches, waits, and downloads the result.
+
+---
+
+## Directory structure
 
 ```text
 .
-├── architectures
-│   ├── gpt-2.pdf
-│   └── Llama.pdf
-├── arm-debian-requirements.txt
-├── fedora-requirements.txt
-├── inc
-│   ├── backend
-│   │   ├── vk_core.h
-│   │   ├── vk_mem.h
-│   │   └── vk_ops.h
-│   └── kernals/
-├── inference.c
-├── Makefile
-├── README.md
-├── src
-│   ├── backend
-│   │   └── vulkan
-│   │       ├── context.c
-│   │       ├── memory.c
-│   │       ├── pipeline.c
-│   │       └── tensor_ops.c
-│   ├── kernals/
-│   └── shaders/
+├── architectures/            # Reference papers (GPT-2, LLaMA)
+├── inc/
+│   ├── backend/
+│   │   ├── vk_core.h         # VkContext, vk_init/cleanup, vk_check, pipeline creation
+│   │   ├── vk_mem.h          # VkTensorBuffer, allocate/free
+│   │   └── vk_ops.h          # PushParams, vk_dispatch, vk_cmd_dispatch, vk_cmd_barrier
+│   └── kernals/              # One header per op (CPU + Vulkan prototypes)
+├── src/
+│   ├── backend/vulkan/       # context.c, memory.c, pipeline.c, tensor_ops.c
+│   ├── kernals/              # One .c per op
+│   └── shaders/              # GLSL compute shaders (.comp) + compiled SPIR-V (.spv)
 ├── tests/
-│   ├── requirements.txt
-│   ├── run_tests.py
-│   └── unit/
-├── ubuntu-requirements.txt
-└── vulkantest.c
+│   ├── run_tests.py          # Runs every unit test script
+│   ├── requirements.txt      # torch, numpy
+│   └── unit/                 # PyTorch reference tests (ctypes → build/libkernels.so)
+├── inference.c               # End-to-end CPU vs Vulkan FFN-block validation
+├── vulkantest.c              # Interactive per-kernel Vulkan test harness
+├── Makefile
+└── *-requirements.txt        # System packages per distro
 ```
 
+---
 
-## Prerequisites & Installation
+## Prerequisites & installation
 
-Install dependencies using your distribution's package manager:
+You need: a C compiler (GCC or Clang), the Vulkan loader and headers, `glslc` (shaderc), a Vulkan driver for your GPU, BLIS, and Python 3 with PyTorch for the test suite.
 
 ### Fedora
-
-Direct package install:
-
-```bash
-sudo dnf install vulkan-loader vulkan-loader-devel vulkan-tools vulkan-validation-layers vulkan-validation-layers-devel mesa-vulkan-drivers mesa-vulkan-drivers.i686 glslc glm-devel glfw-devel blis-openmp blis-openmp-devel
-```
-
-Or install via requirements file:
 
 ```bash
 sudo dnf install $(cat fedora-requirements.txt)
@@ -79,27 +130,24 @@ sudo apt update
 sudo apt install $(cat ubuntu-requirements.txt)
 ```
 
-### Debian (ARM / Embedded)
-
-For Debian Bookworm on ARM platforms (e.g., Mali GPUs running Panfrost/PanVK):
+### Debian (ARM / embedded, e.g. Mali GPUs on Panfrost/PanVK)
 
 ```bash
-# 1. Add the Debian Backports repository safely
-echo "deb http://deb.debian.org/debian bookworm-backports main contrib non-free non-free-firmware" | sudo tee /etc/apt/sources.list.d/backports.list
-
-# 2. Update the package cache
+# 1. Enable backports (for a recent Mesa with PanVK)
+echo "deb http://deb.debian.org/debian bookworm-backports main contrib non-free non-free-firmware" \
+  | sudo tee /etc/apt/sources.list.d/backports.list
 sudo apt update
 
-# 3. Install standard build tools and dependencies from main repository
+# 2. Build tools and dependencies
 xargs -a arm-debian-requirements.txt sudo apt install -y
 
-# 4. Install modern Vulkan drivers from Backports
+# 3. Recent Vulkan drivers from backports
 sudo apt install -t bookworm-backports mesa-vulkan-drivers -y
 ```
 
-### Building BLIS from Source (Optional / Recommended)
+### BLIS from source (recommended)
 
-To ensure const-correct headers and maximum optimization for your CPU architecture:
+The Makefile links against `/usr/local/lib/libblis`. Building BLIS yourself gives const-correct headers and kernels tuned for your CPU:
 
 ```bash
 git clone https://github.com/flame/blis.git
@@ -109,31 +157,65 @@ make -j$(nproc)
 sudo make install
 ```
 
-## Build System & Commands
-
-The project uses `make` to compile kernels, SPIR-V shaders, shared libraries, and test executables.
-
-| **Target**             | **Command**          | **Description**                                                            |
-| ---------------------- | -------------------- | -------------------------------------------------------------------------- |
-| **Build Library**      | `make` or `make build` | Compiles CPU kernels and Vulkan backend into `build/libkernels.so`         |
-| **Compile Shaders**    | `make shaders`       | Compiles all GLSL compute shaders (`.comp`) to SPIR-V (`.spv`) via `glslc` |
-| **Vulkan Test Suite**  | `make engine`        | Compiles shaders and builds the interactive hardware test harness (`./engine`) |
-| **Inference Pipeline** | `make inference`     | Compiles shaders and builds the end-to-end inference binary (`./inference`) |
-| **Unit Tests**         | `make test`          | Builds shared library and runs PyTorch validation suite (`tests/run_tests.py`) |
-| **Clean All**          | `make clean`         | Removes `build/`, `engine`, `inference`, and generated binary files        |
-
-
-## Running the Engine
-
-### 1. Interactive Kernel Test Suite
-
-Tests every individual kernel against CPU reference implementations:
+### Check your Vulkan setup
 
 ```bash
-./engine
+vulkaninfo --summary     # should list at least one GPU
 ```
 
-For ARM Mali / Panfrost environments where the driver is non-conformant:
+### Python test dependencies
+
+```bash
+pip install -r tests/requirements.txt
+```
+
+---
+
+## Building
+
+| Target                | Command               | Output                                                             |
+| --------------------- | --------------------- | ------------------------------------------------------------------ |
+| Kernel shared library | `make` / `make build` | `build/libkernels.so` (CPU + Vulkan kernels, used by Python tests) |
+| Compile shaders       | `make shaders`        | `src/shaders/*.spv` from `*.comp` via `glslc`                      |
+| Vulkan test harness   | `make engine`         | `./engine`                                                         |
+| End-to-end demo       | `make inference`      | `./inference`                                                      |
+| PyTorch test suite    | `make test`           | builds the library, runs `tests/run_tests.py`                      |
+| Clean                 | `make clean`          | removes `build/`, `engine`, `inference`                            |
+
+> Precompiled `.spv` files are committed, so `glslc` is only needed if you change a shader.
+> The default flags are `-O3 -march=native -ffast-math`. Binaries are tuned for **the machine they are built on** and may not run on a different CPU.
+
+---
+
+## Running
+
+> **Run every binary from the repository root.** Shaders are loaded from the relative path `src/shaders/*.spv`.
+
+### End-to-end validation
+
+```bash
+make inference
+./inference
+```
+
+Expected output: the selected GPU, then a `[CHECK] … PASS` line for each of the 13 pipeline steps, and finally `Inference engine validation: ALL STEPS PASSED`.
+
+### Per-kernel Vulkan harness
+
+```bash
+make engine
+./engine          # interactive menu: 1–9 to test a kernel, 0 to exit
+```
+
+To run every test non-interactively:
+
+```bash
+printf '1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n' | ./engine
+```
+
+### ARM Mali / Panfrost
+
+PanVK is not yet marked conformant, so it has to be enabled explicitly:
 
 ```bash
 export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
@@ -141,80 +223,76 @@ export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/panfrost_icd.json
 ./engine
 ```
 
-### 2. End-to-End Inference
+### Enabling Vulkan validation layers (debugging)
 
-Runs the full model inference loop:
+In `src/backend/vulkan/context.c`, uncomment the `VK_LAYER_KHRONOS_validation` lines in `vk_init()` and rebuild.
 
-```bash
-./inference
+---
+
+## Using the kernels from C
+
+```c
+#include "inc/backend/vk_core.h"
+#include "inc/kernals/matmul.h"
+#include "inc/kernals/rmsnorm.h"
+#include "inc/kernals/softmax.h"
+
+int main(void) {
+    VkContext ctx = {0};
+    if (!vk_init(&ctx)) return 1;           // picks the best GPU automatically
+
+    enum { M = 4, K = 8, N = 16 };
+    float x[M * K], w[K * N], y[M * N], norm_w[K], xn[M * K];
+    /* ... fill x, w, norm_w ... */
+
+    // RMSNorm over each of the M rows (row-major [M, K])
+    kernel_rmsnorm_vulkan_f32_forward(&ctx, x, norm_w, xn, M, K, 1e-5f);
+
+    // y[M,N] = xn[M,K] · w[K,N]   (row-major; last arg = optional timing out-param)
+    kernel_matmul_vulkan_f32_forward(&ctx, xn, w, y, M, N, K, NULL);
+
+    // Row-wise softmax over y
+    kernel_softmax_vulkan_f32_forward(&ctx, y, y, M, N);
+
+    // The same ops on the CPU: kernel_<op>_cpu_f32_forward(...) with the same
+    // arguments, minus ctx.
+    vk_cleanup(&ctx);
+    return 0;
+}
 ```
 
-
-## Implemented Kernels & Design Choices
-
-All kernels are implemented with custom forward passes in C and matched in Vulkan GLSL compute shaders.
-
-### 1. Softmax
-
-- Combines `bli_dinvscalv` vector scaling with loop reduction for numerical stability (subtracting maximum value before exponentiation).
-
-### 2. Self Attention
-
-- Includes an optional masking flag for causal language modeling.
-- Fully branchless implementation without `if` conditions in the inner compute loops, preventing thread divergence and branch mispredictions.
-
-### 3. Multi-Head Attention & Grouped Query Attention (GQA)
-
-- Unified, generic kernel supporting both standard Multi-Head Attention (MHA) and Grouped Query Attention (GQA).
-- Configured using `q_h` (Query heads) and `kv_h` (Key/Value heads):
-  - When `q_h == kv_h`: Executes standard Multi-Head Attention.
-  - When `q_h != kv_h`: Executes Grouped Query Attention with broadcasted KV heads.
-- Implemented using purely mathematical index calculations without dynamic branching.
-
-### 4. Layer Normalization (LayerNorm)
-
-- Evaluated both BLIS BLAS routines and direct C loop implementations.
-- Direct looping approach benchmarked at **~3x faster** than standard BLIS calls due to low tensor reduction overhead, and was chosen as the default.
-
-### 5. Root Mean Square Normalization (RMSNorm)
-
-- Evaluated BLIS vector operations versus direct C implementation.
-- Direct loop accumulation benchmarked at **~2x faster** than BLIS calls for target sequence lengths and embedding dimensions.
-
-### 6. GELU (Gaussian Error Linear Unit)
-
-- Constants for the approximation formula are pre-computed outside the loop.
-- Computes standard continuous approximation per element across contiguous memory.
-
-### 7. SiLU / Swish
-
-- Direct loop computation applying `x * sigmoid(x)` per element.
-
-### 8. ReLU
-
-- Implemented using bitmasking and branchless selection to avoid conditional jump overhead on CPU and GPU pipelines.
-
-### 9. Sigmoid
-
-- Vectorized single-pass exponential calculation over input tensors.
-
-### 10. Linear Algebra (MatMul, Add, Scale)
-
-- **MatMul:** High-performance GEMM backed by BLIS `bli_sgemm` on CPU and tiled workgroup compute shaders on GPU.
-- **Add / Scale:** Element-wise tensor addition and constant scalar multiplication.
-
-
-## Testing & Verification
-
-The test harness uses Python and PyTorch (`tests/run_tests.py`) to verify every C and Vulkan kernel:
-
-1. Dynamically loads `build/libkernels.so` via `ctypes`.
-2. Runs **1,000 randomized test iterations** per kernel with varying shapes, sequence lengths, and values.
-3. Compares outputs against PyTorch standard operations (`torch.nn.functional` / native tensor ops) using strict floating-point tolerance checks (`rtol=1e-4`, `atol=1e-4`).
-
-To run the verification suite:
+Build it like the demo:
 
 ```bash
-pip install -r tests/requirements.txt
-make test
+gcc -O3 -Iinc -I/usr/local/include -o myprog myprog.c src/kernals/*.c src/backend/vulkan/*.c \
+    -L/usr/local/lib -lblis -lm -lvulkan
 ```
+
+**Conventions**
+
+- All tensors are `float32`. They are **row-major** unless stated otherwise.
+- Exception: `kernel_attention_cpu_f32_forward` takes and returns **column-major** (Fortran-order) `Q, K, V, out` of shape `[n, d]`. `kernel_multiattention_cpu_f32_forward` takes row-major `X [n, d]` and `W_Q [d, d]`, `W_K`/`W_V` `[d, kv_h·d/q_h]`, `W_O [d, d]`, handles the layout internally, and writes a row-major `out [n, d]`.
+- MHA vs GQA: pass `q_h == kv_h` for MHA and `q_h > kv_h` for GQA. `d` must be divisible by `q_h`, and `q_h` must be divisible by `kv_h`.
+
+---
+
+## Testing & verification
+
+There are three layers of verification:
+
+1. **PyTorch reference tests** (`make test`). These load `build/libkernels.so` through `ctypes` and compare each CPU kernel against `torch` / `torch.nn.functional`:
+
+   | Suite | Cases | Shapes | Tolerance |
+   |---|---|---|---|
+   | LayerNorm, RMSNorm | 100 | dim ∈ {512…4096}, seq 1–511, input scales ×100 / ×0.01 | 1e-5 (max abs error ≤ 1e-4) |
+   | Softmax | 1000 | 1 × (1–511) | rtol 1e-5, atol 1e-6 |
+   | Attention (masked / unmasked) | 1000 each | L, D ∈ 1–63 | rtol 1e-5, atol 1e-6 |
+   | MHA / GQA (masked / unmasked) | 1000 each | L=3, D=8, 2 heads / 4q:2kv heads | rtol 1e-3, atol 1e-4 |
+   | GELU | 1000 | 1–999 | 1e-6 |
+   | ReLU, SiLU, Sigmoid | 1000 | 100 | rtol 1e-3, atol 1e-4 |
+
+2. **CPU ↔ Vulkan equivalence** (`./engine`). Each GPU kernel is compared element-by-element against the CPU path on large tensors.
+
+3. **Pipeline equivalence** (`./inference`). All intermediate activations of a multi-op block are compared between CPU and GPU.
+
+Current results on an AMD Radeon (RADV Renoir) iGPU: all 9 PyTorch suites pass, all 9 Vulkan kernels match the CPU, and all 13 pipeline steps pass.
