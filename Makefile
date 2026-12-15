@@ -29,6 +29,7 @@ clean:
 	rm -rf $(BUILD_DIR)
 	rm -f engine
 	rm -f inference
+	rm -f partition
 
 clean-engine:
 	rm -f engine
@@ -54,3 +55,6 @@ engine: vulkantest.c $(SOURCES) $(VK_SOURCES) shaders
 
 inference: inference.c $(SOURCES) $(VK_SOURCES) shaders
 	$(CC) -O3 -march=native -ffast-math $(INCLUDES) -o $@ inference.c $(SOURCES) $(VK_SOURCES) $(LIBS)
+
+partition: partitiontest.c $(SOURCES) $(VK_SOURCES) shaders
+	$(CC) -O3 -march=native -ffast-math $(INCLUDES) -o $@ partitiontest.c $(SOURCES) $(VK_SOURCES) $(LIBS)
